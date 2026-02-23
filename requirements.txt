@@ -1,0 +1,8 @@
+fastapi # web framework for building APIs
+uvicorn[standard] # fastapi server
+celery # distributed task queue
+redis # in-memory data structure store
+sqlalchemy # SQL toolkit and Object-Relational Mapping (ORM) system
+psycopg2-binary # python talks with postgres
+pydantic-settings # settings management using pydantic
+python-multipart # file upload support
