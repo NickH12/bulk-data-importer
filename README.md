@@ -1,54 +1,119 @@
-🧠 Architectural Breakdown: What We Built & Why
-This system was engineered to solve the "Timeout Problem"—preventing the main web server from freezing or dropping client connections when processing massive files (e.g., 100k-row CSVs).
+<div align="center">
 
-1. The API (FastAPI)
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:1a1a2e,100:0f6e56&height=180&section=header&text=Bulk%20Data%20Importer&fontSize=38&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Async%20Microservice%20%7C%20FastAPI%20%7C%20Celery%20%7C%20Redis%20%7C%20Docker&descAlignY=58&descSize=16" width="100%"/>
 
-What it does: Acts as the front door. It receives the file, generates a UUID ticket, saves a "Pending" note in the database, sends the processing job to the queue, and instantly responds to the user.
+</div>
 
-Why it's used: Chosen for its native asynchronous support, exceptional speed, and auto-generated OpenAPI (Swagger) documentation.
+A production-grade asynchronous ingestion service built to solve the **Timeout Problem** - preventing the main web server from freezing or dropping client connections when processing massive files like 100k-row CSVs. The architecture fully decouples the upload lifecycle from the processing pipeline, keeping the API non-blocking under any load.
 
-2. The State Manager (PostgreSQL + SQLAlchemy)
+---
 
-What it does: Acts as the permanent ledger, safely storing the task_id, status, and error_messages.
+## Architecture Overview
 
-Why it's used: PostgreSQL provides ACID-compliant relational data storage. SQLAlchemy ORM prevents SQL injection and allows database tables to be maintained as clean Python classes.
+```
+Client uploads file
+        |
+        v
+FastAPI (generates UUID ticket, saves "Pending" to DB, sends job to queue)
+        |
+        v
+Redis (holds the job until a worker is ready)
+        |
+        v
+Celery Worker (heavy processing in a separate process)
+        |
+        v
+PostgreSQL (updates task status: Pending / Complete / Failed)
+        |
+        v
+Client polls GET /tasks/{task_id} for result
+```
 
-3. The Message Broker (Redis)
+All four services run as isolated containers on a private Docker network, spun up with a single `docker compose up` command.
 
-What it does: Acts as the lightning-fast intermediary. It holds onto the messages from the API until a background worker is ready to process them.
+---
 
-Why it's used: Because Redis stores data in-memory (RAM), it can handle massive spikes in traffic without losing tasks, ensuring reliable communication between decoupled services.
+## Component Breakdown
 
-4. The Asynchronous Worker (Celery)
+### The API - FastAPI
+Acts as the front door. Receives the file, generates a UUID ticket, saves a `Pending` record to the database, pushes the job to the queue, and instantly responds to the client - without waiting for processing to finish.
 
-What it does: The heavy lifter. It runs in a completely separate process, watching Redis for new tasks, executing the heavy data processing, and updating the database upon completion or failure.
+Chosen for its native async support, exceptional speed, and auto-generated OpenAPI/Swagger documentation.
 
-Why it's used: Offloading heavy computation ensures the FastAPI server remains unblocked and highly available to handle thousands of concurrent incoming HTTP requests.
+### The State Manager - PostgreSQL + SQLAlchemy
+Acts as the permanent ledger. Safely stores `task_id`, `status`, and `error_messages` for every job.
 
-5. The Orchestrator (Docker & Docker Compose)
+PostgreSQL provides ACID-compliant relational storage. SQLAlchemy ORM prevents SQL injection and keeps database tables as clean Python classes.
 
-What it does: Packages the entire application and its infrastructure into standardized, isolated containers connected via a private Docker network.
+### The Message Broker - Redis
+Acts as the lightning-fast intermediary. Holds jobs from the API until a background worker is ready to process them.
 
-Why it's used: Eliminates the "it works on my machine" problem, ensuring exact environment parity across local development and cloud production servers.
+Redis stores data in-memory (RAM), handling massive traffic spikes without losing tasks and ensuring reliable communication between decoupled services.
 
-✨ Key Features
-Non-Blocking API: Endpoints instantly return a task_id for background tracking.
+### The Async Worker - Celery
+The heavy lifter. Runs in a completely separate process, watches Redis for new tasks, executes the data processing, and updates the database on completion or failure.
 
-Fault Tolerance: Robust try/except error handling. If the worker encounters corrupted data, it safely catches the exception, closes the database connection, and logs the specific error message to the database for the client to retrieve.
+Offloading heavy computation to Celery ensures FastAPI stays unblocked and available to handle thousands of concurrent HTTP requests.
 
-Single-Command Deployment: The entire 4-container network (API, Worker, DB, Broker) spins up simultaneously via Docker Compose.
+### The Orchestrator - Docker & Docker Compose
+Packages the entire application into standardized, isolated containers connected via a private Docker network.
 
-🚀 How to Run Locally
-You only need Docker installed on your machine to run this architecture.
+Eliminates the "it works on my machine" problem and ensures exact environment parity between local development and production.
 
-Clone the repository:
+---
 
-Start the infrastructure:
+## Key Features
 
-Access the interactive API documentation (Swagger UI) at:
-http://localhost:8000/docs
+**Non-Blocking API** - Endpoints instantly return a `task_id`. The client never waits for processing to finish.
 
-📡 API Endpoints
-POST /upload: Upload a file to trigger the background processing job. Returns a TaskResponse JSON object.
+**Fault Tolerance** - Robust `try/except` error handling throughout the worker. If corrupted data is encountered, the worker catches the exception, closes the database connection cleanly, and logs the specific error message to the database for the client to retrieve.
 
-GET /tasks/{task_id}: Retrieve the current status (Pending, Complete, Failed) and any potential error messages.
+**Single-Command Deployment** - The entire 4-container network (API, Worker, DB, Broker) spins up simultaneously via Docker Compose.
+
+**Self-Documenting API** - Interactive Swagger UI available at `/docs` with no extra configuration.
+
+---
+
+## Getting Started
+
+The only requirement is **Docker**.
+
+```bash
+# Clone the repo
+git clone https://github.com/NickH12/bulk-data-importer
+cd bulk-data-importer
+
+# Start the entire 4-container infrastructure
+docker compose up
+```
+
+Access the interactive API docs at: `http://localhost:8000/docs`
+
+---
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/upload` | Upload a file and trigger background processing. Returns a `TaskResponse` with a `task_id`. |
+| GET | `/tasks/{task_id}` | Retrieve current status (`Pending`, `Complete`, `Failed`) and any error messages. |
+
+---
+
+## Tech Stack
+
+| Component | Tool |
+|---|---|
+| API Framework | FastAPI |
+| Task Queue | Celery |
+| Message Broker | Redis |
+| Database | PostgreSQL |
+| ORM | SQLAlchemy |
+| Validation | Pydantic |
+| Containerization | Docker + Docker Compose |
+
+---
+
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f6e56,100:1a1a2e&height=120&section=footer" width="100%"/>
+</div>
